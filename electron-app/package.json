@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "npm run tests:unit",
+    "format": "npx prettier --write .",
     "tests:unit": "npx jest"
   },
   "devDependencies": {
