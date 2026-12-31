@@ -121,6 +121,9 @@ All HTTP routes are defined in `back/index.ts`. Each handler delegates to a `Mic
 | POST | `/increase-map-count` | `back/index.ts` | Advance map count (may trigger a FaceIt fetch — see below). |
 | POST | `/decrease-map-count` | `back/index.ts` | Decrement map count. |
 | POST | `/swap-teams` | `back/index.ts` | Swap team 1 and team 2. |
+| POST | `/start-collecting-timecodes` | `back/index.ts` | Proxy to `startCollectingTimecodes`; start collecting offsets. |
+| POST | `/pin-timecode` | `back/index.ts` | Proxy to `pinTimecode`; append the current offset. |
+| POST | `/wipe-timecodes` | `back/index.ts` | Proxy to `wipeTimecodes`; clear offsets and stop collection. |
 
 Two outbound HTTP integrations from the back (both to FaceIt):
 
