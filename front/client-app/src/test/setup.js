@@ -6,6 +6,14 @@ import { cleanup } from "@testing-library/react";
 // (it needs the --localstorage-file flag). Provide a minimal in-memory
 // implementation so components relying on persistence can be exercised.
 beforeAll(() => {
+  if (typeof globalThis.ResizeObserver === "undefined") {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+
   if (
     typeof window !== "undefined" &&
     !("localStorage" in window && window.localStorage)

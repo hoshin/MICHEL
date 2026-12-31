@@ -4,6 +4,7 @@ const { fork }  = require('child_process')
 const {Menu} = require("electron/main");
 const { loadConfig, saveConfig } = require('./config')
 const { applyLinuxGtkWorkaround } = require('./gtk')
+const { registerExternalLinkHandler } = require('./externalLinks')
 
 // Electron 36 defaults to GTK 4, which fails to open a window on many Linux
 // systems. Force GTK 3 before anything touches the window/GPU process so the
@@ -199,6 +200,8 @@ function createWindow() {
             enableRemoteModule: false,
         },
     })
+
+    registerExternalLinkHandler(win.webContents, shell)
 
     win.setMenu(Menu.buildFromTemplate(
         [
