@@ -23,6 +23,9 @@ app.post('/custom-counter-decrease', (_, res) => michelBackService.decreaseCusto
 app.post('/increase-map-count', (_, res) => michelBackService.updateMapCountAndRefreshFaceItDataIfNeeded(res, 1))
 app.post('/decrease-map-count', (_, res) => michelBackService.updateMapCountAndRefreshFaceItDataIfNeeded(res, -1))
 app.post('/swap-teams', (_, res) => michelBackService.swapTeams(res))
+app.post('/start-collecting-timecodes', (_, res) => michelBackService.startCollectingTimecodes(res))
+app.post('/pin-timecode', (_, res) => michelBackService.pinTimecode(res))
+app.post('/wipe-timecodes', (_, res) => michelBackService.wipeTimecodes(res))
 
 const server = app.listen(port, () => {
     console.log(`M.I.C.H.E.L. backend service listening on port : ${port}`)
