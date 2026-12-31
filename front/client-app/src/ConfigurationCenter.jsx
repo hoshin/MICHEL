@@ -24,6 +24,7 @@ import { useTeamsData } from "./teamsDataSocket.ts";
 import { useFaceItMode } from "./faceItMode.js";
 import { useDarkMode } from "./darkMode.js";
 import ConnectionBadge from "./components/ConnectionBadge.jsx";
+import { Socials } from "./components/Socials.jsx";
 import { PlayCircleOutlined, PauseCircleOutlined } from "@ant-design/icons";
 
 export function copyURI(evt) {
@@ -525,6 +526,8 @@ function ConfigurationCenter() {
             </div>
           </Flex>
         </Card>
+
+        <Socials team1Name={team1Name} team2Name={team2Name} />
 
         {faceItModeEnabled ? (
           <Card size={"small"} title={"FaceIt Configuration"}>

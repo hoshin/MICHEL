@@ -213,6 +213,32 @@ describe("ConfigurationCenter dark mode", () => {
   });
 });
 
+describe("ConfigurationCenter Socials", () => {
+  it("should place Socials between the logo and FaceIt configuration", () => {
+    teamsDataMock.mockReturnValue(
+      buildHookValue({
+        team1: { ...DEFAULT_STATE.team1, name: "Team Liquid" },
+        team2: { ...DEFAULT_STATE.team2, name: "Fnatic" },
+        faceIt: { matchId: "match-123" },
+      }),
+    );
+
+    render(<ConfigurationCenter />);
+
+    const logoSection = screen.getByText("Tournament / Broadcaster Logo");
+    const socialsSection = screen.getByText("Socials");
+    const faceItSection = screen.getByText("FaceIt Configuration");
+    expect(
+      logoSection.compareDocumentPosition(socialsSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      socialsSection.compareDocumentPosition(faceItSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
+
 describe("ConfigurationCenter scene links", () => {
   it("should have the scene links table collapsed by default", () => {
     // setup
