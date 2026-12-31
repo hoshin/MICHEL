@@ -36,6 +36,10 @@ export const DEFAULT_STATE = {
   faceIt: {
     matchId: "",
   },
+  timecodeCollector: {
+    collecting: false,
+    offsetsMs: [],
+  },
 };
 
 export const DEFAULT_LOGO = defaultLogo;

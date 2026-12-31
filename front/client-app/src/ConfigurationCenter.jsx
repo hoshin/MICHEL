@@ -2,6 +2,7 @@ import "./components/TeamForm.jsx";
 import { TeamForm } from "./components/TeamForm.jsx";
 import MapSetup from "./components/MapSetup.jsx";
 import CountdownTimer from "./components/CountdownTimer.jsx";
+import { TimecodeCollector } from "./components/TimecodeCollector.jsx";
 
 import "./ConfigurationCenter.css";
 import { DEFAULT_LOGO, FACEIT_LOGO } from "./config.js";
@@ -14,7 +15,6 @@ import {
   Flex,
   Input,
   InputNumber,
-  notification,
   Switch,
   Table,
   theme,
@@ -25,35 +25,17 @@ import { useFaceItMode } from "./faceItMode.js";
 import { useDarkMode } from "./darkMode.js";
 import ConnectionBadge from "./components/ConnectionBadge.jsx";
 import { PlayCircleOutlined, PauseCircleOutlined } from "@ant-design/icons";
+import { copyText } from "./clipboard.helpers.js";
 
 export function copyURI(evt) {
   evt.preventDefault();
 
-  if (typeof navigator?.clipboard?.writeText !== "function") {
-    notification.open({
-      message: "Clipboard not supported",
-      description: "Your browser does not support copying to the clipboard.",
-    });
-    return;
-  }
-
-  return navigator.clipboard
-    .writeText(`http://localhost:5173${evt.target.getAttribute("href")}`)
-    .then(
-      () => {
-        notification.open({
-          message: "Copied to clipboard",
-          description:
-            "The link to the scene was copied to your clipboard. You can now paste it into your browser's address bar to open the scene, or use it to set an OBS browser source up.",
-        });
-      },
-      (err) => {
-        notification.open({
-          message: "Could not copy to clipboard",
-          description: `/o\\ there was an error copying the link to the clipboard (${err.message}).`,
-        });
-      },
-    );
+  return copyText(`http://localhost:5173${evt.target.getAttribute("href")}`, {
+    successDescription:
+      "The link to the scene was copied to your clipboard. You can now paste it into your browser's address bar to open the scene, or use it to set an OBS browser source up.",
+    errorDescription: (err) =>
+      `/o\\ there was an error copying the link to the clipboard (${err.message}).`,
+  });
 }
 
 function portraitFromFaceItHeroName(heroName) {
@@ -297,6 +279,11 @@ function ConfigurationCenter() {
   // lets the timer survive a Config Center reload.
   const running = !!teamsData?.display?.countdownRunning;
   const currentValue = teamsData?.display?.countdown ?? 0;
+  const timecodeCollector = teamsData?.timecodeCollector;
+  const collectingTimecodes = timecodeCollector?.collecting === true;
+  const timecodeOffsets = Array.isArray(timecodeCollector?.offsetsMs)
+    ? timecodeCollector.offsetsMs
+    : [];
 
   const startStopCountdown = () => {
     if (running) {
@@ -322,6 +309,15 @@ function ConfigurationCenter() {
   };
   const resetCountdownColor = () => {
     send({ command: "countdownSetColor", value: "" });
+  };
+  const startTimecodeCollection = () => {
+    send({ command: "startCollectingTimecodes" });
+  };
+  const pinTimecode = () => {
+    send({ command: "pinTimecode" });
+  };
+  const wipeTimecodes = () => {
+    send({ command: "wipeTimecodes" });
   };
   const sendCommandHandler = (command) => (event) => {
     event.preventDefault();
@@ -503,6 +499,15 @@ function ConfigurationCenter() {
             </Button>
           </Card>
         </Flex>
+
+        <TimecodeCollector
+          collecting={collectingTimecodes}
+          offsetsMs={timecodeOffsets}
+          status={status}
+          onStart={startTimecodeCollection}
+          onPin={pinTimecode}
+          onWipe={wipeTimecodes}
+        />
 
         <Card size={"small"} title="Tournament / Broadcaster Logo">
           <Flex justify={"space-between"} align={"center"} gap={"small"}>

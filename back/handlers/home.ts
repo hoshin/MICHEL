@@ -37,6 +37,10 @@ type BanData = {
     heroImage?: string,
     heroName?: string,
 }
+type TimecodeCollector = {
+    collecting: boolean,
+    offsetsMs: number[]
+}
 export type SeriesData = {
     team1: TeamDescription,
     team2: TeamDescription,
@@ -46,6 +50,7 @@ export type SeriesData = {
         raw?: any
         apiKey?: string,
     },
+    timecodeCollector: TimecodeCollector,
     standings: {
         [mapId: string]: {
             map?: { selectedBy: string, image: string, name: string, },
@@ -83,6 +88,10 @@ export const DEFAULT_SERIES_DATA: SeriesData = {
     faceIt: {
         matchId: '',
     },
+    timecodeCollector: {
+        collecting: false,
+        offsetsMs: [],
+    },
     standings: {}
 }
 
@@ -100,6 +109,7 @@ export class MichelBackService {
     // without leaking timers. Reset to null whenever the countdown stops.
     // Centralized to allow multiple views to share the same countdown timer and guarantee sync
     private countdownTimer: ReturnType<typeof setInterval> | null = null
+    private timecodeOriginMs: number | null = null
 
     constructor(connectionPool, debug: boolean, seriesData?: SeriesData, logger?: Logger, faceItClient?: FaceItClient) {
         this.connectionPool = connectionPool
@@ -137,6 +147,9 @@ export class MichelBackService {
             })
         }
 
+        this.seriesData = this.seriesData ?? structuredClone(DEFAULT_SERIES_DATA)
+        this.seriesData.timecodeCollector = {collecting: false, offsetsMs: []}
+        this.timecodeOriginMs = null
         this.faceItClient = faceItClient ?? new FaceItClient({
             logger: this.logger,
             configFileApiKey: this.faceItApiKeyFromConfigFile,
@@ -173,6 +186,15 @@ export class MichelBackService {
                 break;
             case 'swapTeams':
                 this.swapTeams(null);
+                break;
+            case 'startCollectingTimecodes':
+                this.startCollectingTimecodes(null);
+                break;
+            case 'pinTimecode':
+                this.pinTimecode(null);
+                break;
+            case 'wipeTimecodes':
+                this.wipeTimecodes(null);
                 break;
             case 'increaseMapCount':
                 this.updateMapCountAndRefreshFaceItDataIfNeeded(null, 1);
@@ -274,6 +296,28 @@ export class MichelBackService {
             this.logger.info('swapTeams')
         }
 
+        this.sendUpdatedStateToCaller(res)
+    }
+
+    startCollectingTimecodes = (res: Response) => {
+        if (this.timecodeOriginMs !== null) return
+
+        this.timecodeOriginMs = Date.now()
+        this.seriesData.timecodeCollector = {collecting: true, offsetsMs: []}
+        this.sendUpdatedStateToCaller(res)
+    }
+
+    pinTimecode = (res: Response) => {
+        if (this.timecodeOriginMs === null) return
+
+        const offsetMs = Math.max(0, Date.now() - this.timecodeOriginMs)
+        this.seriesData.timecodeCollector.offsetsMs.push(offsetMs)
+        this.sendUpdatedStateToCaller(res)
+    }
+
+    wipeTimecodes = (res: Response) => {
+        this.timecodeOriginMs = null
+        this.seriesData.timecodeCollector = {collecting: false, offsetsMs: []}
         this.sendUpdatedStateToCaller(res)
     }
 
