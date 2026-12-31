@@ -213,6 +213,69 @@ describe("ConfigurationCenter dark mode", () => {
   });
 });
 
+describe("ConfigurationCenter timecodes", () => {
+  it("should place a collapsed Timecodes section above the logo card", () => {
+    render(<ConfigurationCenter />);
+
+    const timecodesSection = screen.getByText("Timecodes");
+    const logoSection = screen.getByText("Tournament / Broadcaster Logo");
+    expect(
+      timecodesSection.compareDocumentPosition(logoSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Start collecting timecodes" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("should send the timecode websocket commands", async () => {
+    const user = userEvent.setup();
+    const idleHook = buildHookValue({
+      timecodeCollector: { collecting: false, offsetsMs: [] },
+    });
+    teamsDataMock.mockReturnValue(idleHook);
+    const { rerender } = render(<ConfigurationCenter />);
+    await user.click(screen.getByText("Timecodes"));
+
+    await user.click(
+      screen.getByRole("button", { name: "Start collecting timecodes" }),
+    );
+    expect(idleHook.send).toHaveBeenCalledWith({
+      command: "startCollectingTimecodes",
+    });
+
+    const activeHook = buildHookValue({
+      timecodeCollector: { collecting: true, offsetsMs: [1000] },
+    });
+    teamsDataMock.mockReturnValue(activeHook);
+    rerender(<ConfigurationCenter />);
+    await user.click(screen.getByRole("button", { name: "Pin timecode" }));
+    await user.click(screen.getByRole("button", { name: "Wipe timecodes" }));
+
+    expect(activeHook.send).toHaveBeenNthCalledWith(1, {
+      command: "pinTimecode",
+    });
+    expect(activeHook.send).toHaveBeenNthCalledWith(2, {
+      command: "wipeTimecodes",
+    });
+  });
+
+  it("should render safely when an older backend omits collector state", async () => {
+    const user = userEvent.setup();
+    teamsDataMock.mockReturnValue(
+      buildHookValue({ timecodeCollector: undefined }),
+    );
+    render(<ConfigurationCenter />);
+
+    await user.click(screen.getByText("Timecodes"));
+
+    expect(screen.getByText("No timecodes collected.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Start collecting timecodes" }),
+    ).toBeEnabled();
+  });
+});
+
 describe("ConfigurationCenter scene links", () => {
   it("should have the scene links table collapsed by default", () => {
     // setup

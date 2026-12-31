@@ -121,6 +121,9 @@ All HTTP routes are defined in `back/index.ts`. Each handler delegates to a `Mic
 | POST | `/increase-map-count` | `back/index.ts` | Advance map count (may trigger a FaceIt fetch — see below). |
 | POST | `/decrease-map-count` | `back/index.ts` | Decrement map count. |
 | POST | `/swap-teams` | `back/index.ts` | Swap team 1 and team 2. |
+| POST | `/start-collecting-timecodes` | `back/index.ts` | Proxy to `startCollectingTimecodes`; start collecting offsets. |
+| POST | `/pin-timecode` | `back/index.ts` | Proxy to `pinTimecode`; append the current offset. |
+| POST | `/wipe-timecodes` | `back/index.ts` | Proxy to `wipeTimecodes`; clear offsets and stop collection. |
 
 Two outbound HTTP integrations from the back (both to FaceIt):
 
@@ -135,11 +138,13 @@ The back's WebSocket server (`back/index.ts`) speaks a JSON-over-text protocol.
 
 **Incoming envelope (client → back).** Every message is `JSON.parse`d (`back/handlers/home.ts`) and dispatched on `payload.command` (`back/handlers/home.ts`). Known commands:
 
-`increaseTeam1Score`, `decreaseTeam1Score`, `increaseTeam2Score`, `decreaseTeam2Score`, `updateTeam1Name`, `updateTeam2Name`, `swapTeams`, `increaseMapCount`, `decreaseMapCount`, `updateMapFormat`, `updateTeam1Logo`, `updateTeam2Logo`, `updateTournamentLogo`, `toggleOptionalLogoDisplay`, `updateFromMatchId`, `fetchFaceItMatchUpdates`, `increaseCustomCounter`, `decreaseCustomCounter`, `team1UpdateBan`, `team2UpdateBan`, `setMapCount`, `catchup`, `countdownSet`, `countdownStart`, `countdownPause`, `countdownResume`, `countdownReset`, `countdownSetColor`.
+`increaseTeam1Score`, `decreaseTeam1Score`, `increaseTeam2Score`, `decreaseTeam2Score`, `updateTeam1Name`, `updateTeam2Name`, `swapTeams`, `startCollectingTimecodes`, `pinTimecode`, `wipeTimecodes`, `increaseMapCount`, `decreaseMapCount`, `updateMapFormat`, `updateTeam1Logo`, `updateTeam2Logo`, `updateTournamentLogo`, `toggleOptionalLogoDisplay`, `updateFromMatchId`, `fetchFaceItMatchUpdates`, `increaseCustomCounter`, `decreaseCustomCounter`, `team1UpdateBan`, `team2UpdateBan`, `setMapCount`, `catchup`, `countdownSet`, `countdownStart`, `countdownPause`, `countdownResume`, `countdownReset`, `countdownSetColor`.
 
 Anything else falls through to `michelBackService.home(null)` (`back/handlers/home.ts`), which simply rebroadcasts the current state. The front exploits this on connect by sending `{ init: 1 }` to receive an initial snapshot (`front/client-app/src/teamsDataSocket.ts`).
 
-**Outgoing envelope (back → clients).** A single message format: `JSON.stringify(this.seriesData)` — the entire state, every time (`back/handlers/home.ts`). Triggered by every HTTP route, every WS command, and the countdown 1 s tick `tickCountdown` (`back/handlers/home.ts`).
+**Outgoing envelope (back → clients).** A single message format: `JSON.stringify(this.seriesData)` — the entire state, every time (`back/handlers/home.ts`). Triggered by HTTP routes, accepted WS mutations, and the countdown 1 s tick `tickCountdown` (`back/handlers/home.ts`). Ignored commands, such as a repeated timecode Start or an idle Pin, do not broadcast.
+
+**Volatile timecode collector.** The `timecodeCollector` snapshot field contains `collecting` and `offsetsMs`. `startCollectingTimecodes` is one-shot and stores its epoch origin privately in the backend; repeated starts are ignored. `pinTimecode` appends a backend-calculated millisecond offset only while collecting. `wipeTimecodes` clears the offsets and origin and stops collection. The front floors offsets to whole seconds and copies them as newline-separated `mm:ss` or `hh:mm:ss` timestamps. The origin and offsets are reset after config loading and on every backend reconstruction, and are deliberately excluded from `catchup` and persistent configuration.
 
 **Clients of the back's WS:** only the front. Verified by grepping for `WebSocket(` / `ws://localhost:3000` — only `front/client-app/src/teamsDataSocket.ts` and the hardcoded URL in `front/client-app/src/config.js` match. The Stream Deck plugin does not open a socket to the back.
 

@@ -1,16 +1,22 @@
 import {fn, spyOn} from 'jest-mock'
-import {describe, expect, it} from '@jest/globals'
+import {afterAll, afterEach, beforeEach, describe, expect, it} from '@jest/globals'
 import * as https from 'https'
+import * as fs from 'fs'
 import {EventEmitter} from 'events'
 import {DEFAULT_SERIES_DATA, MichelBackService, SeriesData} from "./home";
 import {Response as ExpressResponse} from 'express'
 import Mock = jest.Mock;
-import {Logger} from "pino";
+import pino, {Logger} from "pino";
 import {FaceItClient} from "../lib/faceItClient";
 import {createMockHttpsRequest, mockHttpsByUrl} from "../lib/testSupport/mockHttps";
 
 jest.mock('https', () => ({
     get: jest.fn(),
+}))
+
+jest.mock('fs', () => ({
+    ...jest.requireActual('fs'),
+    readFileSync: jest.fn(jest.requireActual('fs').readFileSync),
 }))
 
 describe('MichelBackService', () => {
@@ -741,6 +747,10 @@ describe('MichelBackService', () => {
                         "matchId": "",
                     },
                     "standings": {},
+                    "timecodeCollector": {
+                        "collecting": false,
+                        "offsetsMs": [],
+                    },
                     "team1": {
                         "logo": "",
                         "name": "",
@@ -779,6 +789,10 @@ describe('MichelBackService', () => {
                     "matchId": "",
                 },
                 "standings": {},
+                "timecodeCollector": {
+                    "collecting": false,
+                    "offsetsMs": [],
+                },
                 "team1": {
                     "logo": "",
                     "name": "",
@@ -1223,6 +1237,201 @@ describe('MichelBackService', () => {
             await svc.initialMatchDataFromFaceItMatchId(undefined, MATCH_ID)
             // assert
             expect(svc.getSeriesData().standings).toEqual({})
+        })
+    })
+
+    describe('timecodeCollector', () => {
+        beforeEach(() => {
+            process.env.CONFIGFILE_PATH = 'bogus/path'
+            jest.spyOn(pino, 'transport').mockReturnValue({} as any)
+        })
+
+        afterEach(() => {
+            jest.restoreAllMocks()
+        })
+
+        afterAll(() => {
+            process.env.CONFIGFILE_PATH = originalConfigFilePath
+        })
+
+        function createService(connectionPool: any[] = [], seriesData?: SeriesData) {
+            return new MichelBackService(connectionPool, false, seriesData, mockedLogger)
+        }
+
+        it('should initialize idle and isolate collector state between instances', () => {
+            const firstService = createService()
+            const secondService = createService()
+            spyOn(Date, 'now').mockReturnValue(1000)
+
+            firstService.startCollectingTimecodes(null)
+
+            expect(firstService.getSeriesData().timecodeCollector).toEqual({
+                collecting: true,
+                offsetsMs: [],
+            })
+            expect(secondService.getSeriesData().timecodeCollector).toEqual({
+                collecting: false,
+                offsetsMs: [],
+            })
+        })
+
+        it('should ignore repeated starts without moving the origin', () => {
+            const dateNow = spyOn(Date, 'now').mockReturnValue(1000)
+            const svc = createService()
+            const broadcast = spyOn(svc, 'sendUpdatedStateToCaller').mockImplementation(() => {
+            })
+            svc.startCollectingTimecodes(null)
+            dateNow.mockReturnValue(5000)
+
+            svc.startCollectingTimecodes(null)
+            dateNow.mockReturnValue(6000)
+            svc.pinTimecode(null)
+
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: true,
+                offsetsMs: [5000],
+            })
+            expect(broadcast).toHaveBeenCalledTimes(2)
+        })
+
+        it('should ignore pins while idle', () => {
+            const svc = createService()
+            const broadcast = spyOn(svc, 'sendUpdatedStateToCaller').mockImplementation(() => {
+            })
+
+            svc.pinTimecode(null)
+
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: false,
+                offsetsMs: [],
+            })
+            expect(broadcast).not.toHaveBeenCalled()
+        })
+
+        it('should clamp offsets to zero if the clock moves backward', () => {
+            const svc = createService()
+            const dateNow = spyOn(Date, 'now').mockReturnValue(1000)
+            svc.startCollectingTimecodes(null)
+            dateNow.mockReturnValue(500)
+
+            svc.pinTimecode(null)
+
+            expect(svc.getSeriesData().timecodeCollector.offsetsMs).toEqual([0])
+        })
+
+        it('should append backend-derived offsets and ignore client timestamps', () => {
+            spyOn(Date, 'now')
+                .mockReturnValueOnce(1000)
+                .mockReturnValueOnce(1500)
+                .mockReturnValueOnce(2500)
+            const svc = createService()
+            svc.startCollectingTimecodes(null)
+
+            svc.handleCommand(Buffer.from(JSON.stringify({command: 'pinTimecode', value: 999999})))
+            svc.handleCommand(Buffer.from(JSON.stringify({command: 'pinTimecode'})))
+
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: true,
+                offsetsMs: [500, 1500],
+            })
+        })
+
+        it('should wipe all state and use a new origin on the next start', () => {
+            spyOn(Date, 'now')
+                .mockReturnValueOnce(1000)
+                .mockReturnValueOnce(2000)
+                .mockReturnValueOnce(10000)
+                .mockReturnValueOnce(12000)
+            const svc = createService()
+            svc.startCollectingTimecodes(null)
+            svc.pinTimecode(null)
+
+            svc.wipeTimecodes(null)
+
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: false,
+                offsetsMs: [],
+            })
+            svc.startCollectingTimecodes(null)
+            svc.pinTimecode(null)
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: true,
+                offsetsMs: [2000],
+            })
+        })
+
+        it('should broadcast exactly once when wiping', () => {
+            const svc = createService()
+            const broadcast = spyOn(svc, 'sendUpdatedStateToCaller').mockImplementation(() => {
+            })
+
+            svc.wipeTimecodes(null)
+
+            expect(broadcast).toHaveBeenCalledTimes(1)
+        })
+
+        it('should discard stale collector state loaded from config', () => {
+            const staleSeriesData = {
+                ...structuredClone(DEFAULT_SERIES_DATA),
+                timecodeCollector: {collecting: true, offsetsMs: [1234]},
+            } as SeriesData
+            jest.mocked(fs.readFileSync).mockReturnValueOnce(JSON.stringify({seriesData: staleSeriesData}) as any)
+
+            const svc = createService()
+
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: false,
+                offsetsMs: [],
+            })
+        })
+
+        it('should initialize the collector when an older config omits it', () => {
+            const olderSeriesData = structuredClone(DEFAULT_SERIES_DATA) as Partial<SeriesData>
+            delete olderSeriesData.timecodeCollector
+            jest.mocked(fs.readFileSync).mockReturnValueOnce(JSON.stringify({seriesData: olderSeriesData}) as any)
+
+            const svc = createService()
+
+            expect(svc.getSeriesData().timecodeCollector).toEqual({
+                collecting: false,
+                offsetsMs: [],
+            })
+        })
+
+        it('should wire all timecode commands through handleCommand', () => {
+            const svc = createService()
+            const start = spyOn(svc, 'startCollectingTimecodes').mockImplementation(() => {
+            })
+            const pin = spyOn(svc, 'pinTimecode').mockImplementation(() => {
+            })
+            const wipe = spyOn(svc, 'wipeTimecodes').mockImplementation(() => {
+            })
+
+            svc.handleCommand(Buffer.from(JSON.stringify({command: 'startCollectingTimecodes'})))
+            svc.handleCommand(Buffer.from(JSON.stringify({command: 'pinTimecode'})))
+            svc.handleCommand(Buffer.from(JSON.stringify({command: 'wipeTimecodes'})))
+
+            expect(start).toHaveBeenCalledWith(null)
+            expect(pin).toHaveBeenCalledWith(null)
+            expect(wipe).toHaveBeenCalledWith(null)
+        })
+
+        it('should broadcast the updated collector snapshot', () => {
+            const send = fn()
+            const dateNow = spyOn(Date, 'now')
+                .mockReturnValueOnce(1000)
+                .mockReturnValueOnce(1500)
+            const svc = createService([{send}])
+
+            svc.startCollectingTimecodes(null)
+            svc.pinTimecode(null)
+
+            expect(send).toHaveBeenCalledTimes(2)
+            const snapshot = JSON.parse(send.mock.calls[1][0] as string)
+            expect(snapshot.timecodeCollector).toEqual({
+                collecting: true,
+                offsetsMs: [500],
+            })
         })
     })
 
